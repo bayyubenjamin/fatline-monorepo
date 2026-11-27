@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const PATH = "/mock-secret-path";
 const SCRIPT = fileURLToPath(new URL("../check.sh", import.meta.url));
-const ADDRESS = "0x7071cfba18280fd0bc1142d98f8e67fb094d9544";
+const ADDRESS = `0x${"2".repeat(40)}`;
 const FIRST = `0x${"a".repeat(40)}`;
 const SECOND = `0x${"b".repeat(40)}`;
 const NOT_FOUND = { status: 400, body: { error: "x", error_detail: 'status: NotFound, message: "x"' } };
@@ -70,6 +70,27 @@ test("passes a server that meets the contract, without printing its URL", async 
 
 test("accepts a base URL with a trailing slash", async () => {
   assert.equal((await check(`${base}/`)).exit, 0);
+});
+
+test("passes a server whose follows and feed fit on one page", async () => {
+  override = route => {
+    if (route === "/v1/linksByFid") return { body: { messages: [{ data: { linkBody: { targetFid: 9 } } }] } };
+    if (route === "/v2/farcaster/feed/following/") return { body: { casts: [{ hash: FIRST, author: { fid: 2 } }] } };
+    return undefined;
+  };
+  const result = await check();
+  assert.equal(result.exit, 0, result.stdout);
+  assert.doesNotMatch(result.stdout, /FAIL/);
+  assert.match(result.stdout, /ok {4}follows next page \(only one page\)/);
+  assert.match(result.stdout, /ok {4}feed next page \(only one page\)/);
+});
+
+test("fails explicitly when the users response has no custody_address", async () => {
+  override = route => (route === "/v2/farcaster/user/bulk/" ? { body: { users: [{ fid: 1 }] } } : undefined);
+  const result = await check();
+  assert.equal(result.exit, 1);
+  assert.match(result.stdout, /FAIL {2}account lookup: the users response had no custody_address/);
+  assert.doesNotMatch(result.stdout, /0x7071cfba18280fd0bc1142d98f8e67fb094d9544/);
 });
 
 test("fails a signer list with no nonce, which would break sign-in", async () => {
